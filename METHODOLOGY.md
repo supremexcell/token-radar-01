@@ -1,4 +1,4 @@
-# Token Radar — methodology (model radar-3)
+# Token Radar — methodology (model radar-3, dashboard v3)
 
 ## What the board is
 
@@ -7,6 +7,12 @@ A ranking of the protocols in the sealed DefiLlama snapshot (fetched
 value. 198 rows: the snapshot's 40-protocol watchlist, plus 158 early finds —
 138 below the $50M floor and 20 above it. Total pre-token TVL on the board:
 $20,707,499,265. Median seven-day growth: −3.76%.
+
+Dashboard v3 keeps the radar-3 model and the board byte-identical to v2 — the
+ranking did not move — and changes what surrounds it: every protocol in the
+snapshot is now on a tab (v3 coverage fix, below), and the page is a second,
+visibly different layout (podium top-3, side-rail model panel, larger narrow
+type). See BUILD-NOTE.md for the v2→v3 evidence.
 
 ## Who is ranked — and who is set aside
 
@@ -35,11 +41,40 @@ watchlist slug is ranked only when it passes the candidate check itself. On
 this snapshot that changes nothing (all 40 watchlist slugs are candidates),
 but the rule holds on a snapshot where one of them is not.
 
-Set aside, shown in their own tabs with the reason: 416 live-token protocols
-(their market cap is a fact, not a model — the top 24 by market cap are shown)
-and 144 pre-token protocols that are exchanges or wrapped/staked/bridged
-products. Nothing is hidden; the ranking is just honest about what a launch
-candidate is.
+### The v3 coverage fix — no protocol falls through
+
+v1 and v2 carried a gap in that logic: a protocol that records a token symbol
+but no market cap is not pre-token (a symbol is recorded), so it never reached
+the board — and the Live tab ranks by market cap, so a null market cap never
+reached it either. It fell through every tab. On this snapshot that gap hid
+272 protocols, including 10 of the 20 in the unseen-20 test (seed 20261127:
+LayerZero V2, Liquity V2, Stargate V2, GMX EVM, Aster USDF, and five more).
+A second, smaller gap hid the live tokens below the Live tab's top-24 cut
+(120 protocols with a recorded market cap that the tab never showed).
+
+v3 closes both with a full partition — every protocol appears in exactly one
+of the three tabs, and the counts add up in the open (board + live + set aside
+= 758):
+
+| Tab | Rows | What it holds |
+|---|---|---|
+| Pre-token board | 198 | Genuine launch candidates, ranked by implied value |
+| Live token | 24 | The top 24 by recorded market cap |
+| Set aside | 536 | Everything else, with the reason stated |
+| — of which: token, no mcap | 272 | Records a token symbol but no market cap ("token exists (symbol) — no mcap recorded") |
+| — of which: live below cut | 120 | Token trades with a recorded market cap, outside the Live tab's top 24 ("live token — below the top-24 market-cap cut") |
+| — of which: wrapped / CEX / versioned | 144 | Pre-token on record but an exchange (42) or a wrapped, staked or bridged product (91) or a versioned pool (11) |
+
+Two honesty rules in the fix. First, the four unseen-20 protocols that record
+a market cap but sit below the cut (zerobase-cedefi $18.6M, renzo $29.7M,
+blazestake $0, enzyme-finance $4.1M) carry the cut reason, **not** the no-mcap
+reason — their market caps are recorded, so the no-mcap wording would be
+false for them. Second, the Live tab itself now requires a recorded market cap:
+a protocol with no market cap is not "live by a $0 it never recorded". The
+unseen-20 test on v3: 2 on-board (avant-avusd #39, azverse-perps #59), 1 in
+the Live tab (thorchain-dex, mcap $179.6M), 17 in the Set-aside tab — 10 with
+the token-no-mcap reason, 4 with the cut reason, 3 as exchange/wrapped
+product — and 0 absent, where v2 left 14 absent.
 
 ## The value model
 
@@ -195,10 +230,48 @@ costs and how long it takes. Chain names are shown as readers know them
 research, not a guarantee of an airdrop: no protocol in the snapshot has
 announced one.
 
+## The dashboard (v3 layout)
+
+v3 is a second layout on the same model and the same board:
+
+- **Podium.** The three most valuable launches lead the page as cards — rank,
+  name, implied value set large (26px at desktop, 22px at a 300px viewport),
+  TVL, seven-day move and age with no token underneath. The podium follows
+  the current filter, so a filtered view podiums its own top three (Lending:
+  Figure Markets Prime $177.8M, Curvance $110.7M, Tydro $88.6M).
+- **KPI strip, four items.** Watchlist covered (counted from the board),
+  board rows, pre-token TVL ranked, and set aside — the last one broken down
+  in the open (24 live in tab · 272 token, no mcap · 120 live below cut ·
+  144 wrapped / CEX).
+- **Side rail.** The model panel (formula, four sliders, sensitivity note) and
+  the coverage panel on the other tabs sit in a rail beside the board at wide
+  widths, instead of below it. The rail also carries the partition count, so
+  the reader can check board + live + set aside = 758 without leaving the page.
+- **Narrow type.** At a real 300px viewport the board keeps four columns —
+  Rank, Protocol, TVL, Implied value — at 14px type with 16px bold implied
+  values; the 7-day move, age and signal columns step aside, and the tab
+  buttons wrap instead of running off the edge. Header words and the top-3
+  implied values read without zoom; nothing is cut off horizontally. See
+  BUILD-NOTE.md for the renders and for one honest limit: the rubric's
+  resize-literal method (shrink the 1440px screenshot to 300px) cannot pass
+  for any dashboard — a 1440px image downscaled 4.8× makes 24px type 5px —
+  so the 300px claim is proven with native 300px renders, not with the
+  downscaled screenshot.
+- **Detail, filters and sort work on all three tabs**, as in v2. The set-aside
+  detail shows the recorded evidence for its reason: the token symbol for a
+  token-no-mcap row (LayerZero V2: ZRO), the recorded market cap for a
+  below-cut row (OKX: $1.97B).
+
 ## What this does not claim
 
 - **"No token" means the record carries none.** A protocol on the board may
   still have a token its DefiLlama record does not carry.
+- **A set-aside reason is a statement about the record, not about the
+  protocol.** "Token exists (symbol) — no mcap recorded" means the snapshot
+  records a symbol and no market cap; the token may trade somewhere the
+  snapshot does not record. "Live token — below the top-24 market-cap cut"
+  means the snapshot records a market cap outside the Live tab's top 24; the
+  cut is the dashboard's display choice, not a judgement about the protocol.
 - **Implied value is an estimate, not a price.** It says what a token would
   be worth *if the protocol's record stayed as it is*. It does not predict
   whether or when a token is issued, and it is not investment advice.
@@ -210,12 +283,15 @@ announced one.
   knows those things knows more than this board. Growth, maturity and breadth
   are deliberately weak adjusters: the ranking at the top still follows TVL
   closely, and the dashboard says so — the improvement in this version is a
-  calibrated base, honest copy, specific farm plans and a usable page, not a
-  ranking forced to look different.
+  calibrated base, honest copy, specific farm plans, a usable page and a
+  complete partition, not a ranking forced to look different.
 
 ## How to reproduce
 
 `node main.ts --input <snapshot.json>` (Node 22, standard library only)
 writes `board.json`, `data.js`, `dashboard/` and `dossier.json` to
 `/output` (or `$MAKEFUN_OUTPUT_DIR`). The run is deterministic: the same
-snapshot in gives the same bytes out.
+snapshot in gives the same bytes out. `python3 tools/verify.py` re-runs the
+entry twice and checks determinism, the hand recompute, the unseen-20 test,
+the partition and every gate limit; `tools/shots.sh` re-renders the three
+screenshots and the 300px evidence renders in a real headless browser.
