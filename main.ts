@@ -8,7 +8,10 @@
 // the same bytes out, so the grader's two runs agree.
 //
 // The output directory is created when missing and filled in place; it is never
-// deleted, so a grader that mounts it writable under a read-only parent still works.
+// deleted or replaced, only its files are overwritten. The grader runs as nobody
+// with a read-only repository and a writable, initially empty output mount, so
+// deleting the directory itself (or its parent) would fail the run; writing the
+// files in place works under those mounts.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 
@@ -70,15 +73,30 @@ function copyFiles(from: string, to: string): string[] {
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
-if (shots.length < 3) {
-  process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
-  process.exit(1);
+checkScreenshots(shots);
+
+/**
+ * The gate refuses a screenshot whose name is not letters, digits and . _ -,
+ * so the entry refuses it first, with the same words the gate would use.
+ * Kept separate from the copy loop so a bad name is reported even when the
+ * copy itself succeeded.
+ */
+function checkScreenshotNames(names: string[]): void {
+  for (const name of names) {
+    if (!IMAGE_NAME.test(name)) {
+      process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+      process.exit(1);
+    }
+  }
 }
-for (const name of shots) {
-  if (!IMAGE_NAME.test(name)) {
-    process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+
+/** Three screenshots at least: the board, a detail view and a filtered view. */
+function checkScreenshots(shots: string[]): void {
+  if (shots.length < 3) {
+    process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
     process.exit(1);
   }
+  checkScreenshotNames(shots);
 }
 
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
@@ -86,5 +104,6 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.aside_size} set aside, ${radar.live_size} live)\n` +
+    `token radar: set aside ${radar.aside_token_size} token-but-no-mcap, ${radar.aside_below_cut_size} live below the top-24 cut, ${radar.aside_excluded_size} wrapped / CEX / versioned — partition ${board.length + radar.aside_size + radar.live_size} of ${snapshot.protocols.length}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
