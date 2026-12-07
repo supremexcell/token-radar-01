@@ -16,6 +16,16 @@ and shows how to farm each one.
   0.30 instead, and every row carries conservative 0.30 and aggressive 2.00
   scenarios with its rank under each. One function, no name special-cased.
   The dashboard recomputes every row live and has a model lab to test it.
+- **No protocol falls through**: every one of the snapshot's 758 protocols is
+  on a tab — 198 ranked, 24 live by market cap, 536 set aside with the reason
+  stated. That includes the 272 that record a token symbol but no market cap
+  ("token exists (symbol) — no mcap recorded"), which earlier versions dropped
+  silently, and the 120 live tokens below the Live tab's top-24 cut, listed
+  with their recorded market cap named.
+- **Dashboard v3**: the three most valuable launches lead as a podium, the
+  model and its scenarios live in a side rail beside the board, and at a 300px
+  viewport the board keeps four columns at large type (16px bold implied
+  values, 22px in the podium) with no horizontal cut-off.
 - **Set aside, not hidden**: live-token protocols (market cap is a fact, not a
   model) and wrapped/staked/bridged products, each with its reason — and the
   search, filter, sort and detail view work in all three tabs.
