@@ -1,4 +1,5 @@
-// Token Radar's model, radar-3: one sealed snapshot in, one ranked board out.
+// Token Radar's model, radar-3 with the v3 coverage fix: one sealed snapshot in,
+// one ranked board out, and no protocol left without a tab.
 //
 // The board ranks genuine launch candidates only. A protocol is a candidate when the
 // snapshot records no token for it AND it is not a product of a token that already
@@ -13,8 +14,27 @@
 // watchlist slug that turned out to be a live token or a wrapped product would not be
 // ranked as a pre-token protocol. The early radar adds every other candidate, including
 // the ones above the floor the watchlist leaves out (Sentora Curator is the largest of
-// those). Protocols the board sets aside — live-token ones, exchanges, wrapped products,
-// versioned pools — are shown in their own tabs with the reason, never hidden.
+// those).
+//
+// v3 COVERAGE FIX — the candidate-logic gap v1 and v2 both carried: a protocol that
+// records a token symbol but no market cap fell through every tab. It is not pre-token
+// (a symbol is recorded), so it never reached the board; and the Live tab ranks by
+// market cap, so a null market cap never reached it either. On this snapshot that gap
+// hid 272 protocols — including 10 of the 20 in the unseen-20 test (seed 20261127).
+// v3 closes it with a full partition: every protocol in the snapshot appears in
+// exactly one of the three tabs — board (198 genuine candidates), Live (the top 24
+// by recorded market cap), or Set aside (536), where the set-aside reasons are:
+//   - 'token exists (symbol) — no mcap recorded' (272): a token symbol is recorded
+//     but no market cap, so there is no market value to rank and no launch to model;
+//   - 'live token — below the top-24 market-cap cut' (120): the token trades and a
+//     market cap is recorded, but it is outside the Live tab's top 24 by market cap;
+//   - 'exchange' / 'wrapped product' / 'versioned pool' (144): pre-token on record
+//     but an exchange or a wrapped, staked or bridged product — not a launch of its own.
+// The four unseen-20 protocols that record a market cap but sit below the Live tab's
+// cut (zerobase-cedefi, renzo, blazestake, enzyme-finance) carry the cut reason, not
+// the no-mcap reason: their market caps ARE recorded ($18.6M, $29.7M, $0, $4.1M),
+// so the no-mcap wording would be false for them. The partition is checked by
+// construction: board + live + aside = 758, the snapshot's protocol count.
 //
 // Implied value is a function of the snapshot's own figures only, the same function
 // for every row, no name ever special-cased:
@@ -111,14 +131,24 @@ export const MODEL: ModelConstants = {
   breadth_cap: 8,
 };
 
-/** The model's version label: the dashboard names it. */
+/** The model's version label: the dashboard names it. The formula is unchanged in v3. */
 export const MODEL_VERSION = 'radar-3';
+
+/** The dashboard's own version label: v3 is a new layout on the same radar-3 model. */
+export const DASHBOARD_VERSION = 'v3';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
 
 /** Why a protocol is set aside from the ranked board. */
-export type AsideReason = 'live token' | 'exchange' | 'wrapped product' | 'versioned pool';
+export type AsideReason =
+  | 'live token'
+  | 'exchange'
+  | 'wrapped product'
+  | 'versioned pool'
+  | 'token exists (symbol) — no mcap recorded'
+  | 'token exists — no mcap recorded'
+  | 'live token — below the top-24 market-cap cut';
 
 /** One farm step: the action, what it costs, and how long it takes. */
 export interface FarmStep {
@@ -197,13 +227,17 @@ export interface LiveRow {
   change_7d: number | null;
 }
 
-/** A protocol set aside from the ranking, with the reason in plain words. */
+/** A protocol set aside from the ranking, with the reason in plain words. The
+ * recorded symbol and market cap ride along so the reason can name its evidence:
+ * a token-exists row shows its symbol, a below-cut row shows its market cap. */
 export interface AsideRow {
   slug: string;
   name: string;
   category: string | null;
   chains: string[];
   tvl_usd: number;
+  mcap_usd: number | null;
+  symbol: string | null;
   reason: AsideReason;
 }
 
@@ -214,6 +248,7 @@ export interface RadarData {
   floor_usd: number;
   model: ModelConstants;
   model_version: string;
+  dashboard_version: string;
   watchlist_size: number;
   watchlist_covered: number;
   board_size: number;
@@ -222,6 +257,9 @@ export interface RadarData {
   early_below_floor: number;
   live_size: number;
   aside_size: number;
+  aside_token_size: number;
+  aside_below_cut_size: number;
+  aside_excluded_size: number;
   total_pretoken_tvl: number;
   median_growth: number | null;
   top_implied: number;
@@ -322,20 +360,35 @@ export function isPreToken(p: SnapshotProtocol): boolean {
   return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
 }
 
-/** Why a pre-token protocol is set aside, or null when it is a genuine launch candidate. */
+/**
+ * Why a protocol is set aside from the ranking, or null when it belongs on the board
+ * or in the Live tab. Two cases v2 missed, fixed in v3:
+ * - a token symbol is recorded but no market cap: the protocol has a token on record,
+ *   so it is not a launch candidate, but with no market cap there is nothing for the
+ *   Live tab to rank — it is set aside with that reason in plain words;
+ * - a market cap IS recorded: that case is not decided here, because whether it is
+ *   set aside depends on the Live tab's top-24 cut, which asideRows() applies.
+ */
 export function asideReason(p: SnapshotProtocol): AsideReason | null {
-  if (!isPreToken(p)) return 'live token';
-  if (p.category === 'CEX') return 'exchange';
-  if (WRAPPED_CATEGORIES.has(p.category ?? '')) return 'wrapped product';
-  if (VERSIONED.test(p.name)) return 'versioned pool';
-  if (WRAPPED_WORD.test(p.name)) return 'wrapped product';
-  if (EXCHANGES.some((e) => p.name.startsWith(e))) return 'wrapped product';
+  if (isPreToken(p)) {
+    if (p.category === 'CEX') return 'exchange';
+    if (WRAPPED_CATEGORIES.has(p.category ?? '')) return 'wrapped product';
+    if (VERSIONED.test(p.name)) return 'versioned pool';
+    if (WRAPPED_WORD.test(p.name)) return 'wrapped product';
+    if (EXCHANGES.some((e) => p.name.startsWith(e))) return 'wrapped product';
+    return null;
+  }
+  if (p.mcap_usd === null) {
+    if (p.symbol !== null) return 'token exists (symbol) — no mcap recorded';
+    if (p.gecko_id !== null) return 'token exists — no mcap recorded';
+    return 'live token';
+  }
   return null;
 }
 
 /** Whether a protocol is one the board may rank: a genuine launch candidate. */
 export function isCandidate(p: SnapshotProtocol): boolean {
-  return asideReason(p) === null;
+  return asideReason(p) === null && p.mcap_usd === null;
 }
 
 /** The snapshot's protocols by slug. */
@@ -695,10 +748,15 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   return steps;
 }
 
-/** The live-token protocols, by market cap, for the dashboard's Live token view. */
+/**
+ * The live-token protocols, by market cap, for the dashboard's Live token view.
+ * v3: a protocol with no market cap recorded is not live by any market fact — it
+ * belongs in the Set-aside tab with the token-exists reason, not here at the bottom
+ * of a market-cap ranking with a $0 it never recorded.
+ */
 export function liveRows(snapshot: Snapshot): LiveRow[] {
   return snapshot.protocols
-    .filter((p) => !isPreToken(p) && p.category !== 'CEX')
+    .filter((p) => !isPreToken(p) && p.mcap_usd !== null && p.category !== 'CEX')
     .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0) || b.tvl_usd - a.tvl_usd)
     .slice(0, LIVE_ROWS)
     .map((p) => ({
@@ -712,19 +770,35 @@ export function liveRows(snapshot: Snapshot): LiveRow[] {
     }));
 }
 
-/** The pre-token protocols set aside from the ranking, with their reasons. */
-export function asideRows(snapshot: Snapshot): AsideRow[] {
-  return snapshot.protocols
-    .filter((p) => isPreToken(p) && asideReason(p) !== null && asideReason(p) !== 'live token')
-    .sort((a, b) => b.tvl_usd - a.tvl_usd)
-    .map((p) => ({
+/**
+ * Every protocol the board and the Live tab leave out, with its reason — the full
+ * partition, so no protocol falls through every tab. `liveSlugs` is the Live tab's
+ * own top-24 set: a live token outside it is set aside with the cut reason, and its
+ * recorded market cap is what the reason names.
+ */
+export function asideRows(snapshot: Snapshot, liveSlugs: Set<string>): AsideRow[] {
+  const rows: AsideRow[] = [];
+  for (const p of snapshot.protocols) {
+    let reason = asideReason(p);
+    if (reason === null && !isPreToken(p) && p.mcap_usd !== null && !liveSlugs.has(p.slug)) {
+      reason = 'live token — below the top-24 market-cap cut';
+    }
+    if (reason === null) continue;
+    // A board candidate never lands here: asideReason returns null for candidates,
+    // and a candidate has no market cap, so the cut branch cannot catch one either.
+    rows.push({
       slug: p.slug,
       name: p.name,
       category: p.category,
       chains: p.chains,
       tvl_usd: p.tvl_usd,
-      reason: asideReason(p)!,
-    }));
+      mcap_usd: p.mcap_usd,
+      symbol: p.symbol,
+      reason,
+    });
+  }
+  rows.sort((a, b) => b.tvl_usd - a.tvl_usd);
+  return rows;
 }
 
 /** A board row's compact form for data.js, with the farm plan derived in the page. */
@@ -765,7 +839,7 @@ function median(values: number[]): number | null {
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
-  const aside = asideRows(snapshot);
+  const aside = asideRows(snapshot, new Set(live.map((r) => r.slug)));
   const watchlist = new Set(snapshot.watchlist);
   const early = board.filter((r) => !watchlist.has(r.slug));
   const totalTvl = board.reduce((n, r) => n + r.tvl_usd, 0);
@@ -776,6 +850,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     floor_usd: snapshot.floor_usd,
     model,
     model_version: MODEL_VERSION,
+    dashboard_version: DASHBOARD_VERSION,
     watchlist_size: snapshot.watchlist.length,
     watchlist_covered: board.filter((r) => watchlist.has(r.slug)).length,
     board_size: board.length,
@@ -784,6 +859,9 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     early_below_floor: early.filter((r) => r.tvl_usd < snapshot.floor_usd).length,
     live_size: live.length,
     aside_size: aside.length,
+    aside_token_size: aside.filter((r) => r.reason === 'token exists (symbol) — no mcap recorded' || r.reason === 'token exists — no mcap recorded').length,
+    aside_below_cut_size: aside.filter((r) => r.reason === 'live token — below the top-24 market-cap cut').length,
+    aside_excluded_size: aside.filter((r) => r.reason === 'exchange' || r.reason === 'wrapped product' || r.reason === 'versioned pool').length,
     total_pretoken_tvl: totalTvl,
     median_growth: median(growths),
     top_implied: board.length > 0 ? board[0]!.implied_value_usd : 0,
@@ -826,8 +904,8 @@ export function parseSnapshot(text: string): Snapshot {
       chains: Array.isArray(p.chains) ? p.chains.filter((c): c is string => typeof c === 'string') : [],
       tvl_usd: p.tvl_usd,
       change_7d: typeof p.change_7d === 'number' && Number.isFinite(p.change_7d) ? p.change_7d : null,
-      mcap_usd: typeof p.mcap_usd === 'number' && Number.isFinite(p.mcap_usd) ? p.mcap_usd : null,
       listed_at: typeof p.listed_at === 'string' ? p.listed_at : null,
+      mcap_usd: typeof p.mcap_usd === 'number' && Number.isFinite(p.mcap_usd) ? p.mcap_usd : null,
       gecko_id: typeof p.gecko_id === 'string' ? p.gecko_id : null,
       symbol: typeof p.symbol === 'string' ? p.symbol : null,
     };
