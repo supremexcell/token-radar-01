@@ -1,8 +1,12 @@
-// Token Radar's terminal dashboard. Reads window.RADAR (written beside dashboard/
-// by main.ts) and renders the ranked board, a filterable table, a per-protocol
+// Token Radar v3's dashboard. Reads window.RADAR (written beside dashboard/ by
+// main.ts) and renders the ranked board, a filterable table, a per-protocol
 // detail drawer with the model's own inputs, its three sensitivity scenarios and
 // the protocol's farm plan, and a model lab that recomputes the board live from
-// the same function. No network: every byte it shows is in data.js.
+// the same function. v3's layout: the three most valuable launches lead as a
+// podium, the model and its scenarios live in a side rail beside the board, and
+// the Set-aside tab carries every protocol the board and the Live tab leave out,
+// with the reason stated — including the 272 that record a token symbol but no
+// market cap. No network: every byte it shows is in data.js.
 (function () {
   'use strict';
 
@@ -227,7 +231,7 @@
   function header() {
     return el('header', { class: 'top' },
       el('div', { class: 'brand' }, el('span', { class: 'mark' }), el('b', { text: 'Token Radar' }),
-        el('span', { text: 'pre-token launch board · ' + DATA.model_version })),
+        el('span', { text: 'pre-token launch board · ' + DATA.model_version + ' · dashboard ' + DATA.dashboard_version })),
       el('div', { class: 'top-meta' },
         el('span', { class: 'chip' }, el('span', { class: 'dot' }), 'Snapshot ', el('b', { text: DATA.as_of })),
         el('span', { class: 'chip' }, 'DefiLlama protocol index'),
@@ -235,14 +239,28 @@
       ));
   }
 
+  // The podium: the three most valuable launches lead the page, each with its
+  // implied value set large — the same numbers the board carries, recomputed live.
+  // It follows the current filter, so a filtered view podiums its own top three.
+  function podium() {
+    var top = filteredRows().slice(0, 3);
+    if (top.length === 0) return el('section', { class: 'podium', 'aria-label': 'Top 3 by implied value' });
+    return el('section', { class: 'podium', 'aria-label': 'Top 3 by implied value' }, top.map(function (x, i) {
+      var r = x.r;
+      return el('button', { class: 'pod' + (i === 0 ? ' first' : ''), type: 'button', onclick: function () { openRow(r.slug); } },
+        el('span', { class: 'rank-label', text: 'Rank ' + x.displayRank }),
+        el('span', { class: 'pod-name', text: r.name }),
+        el('span', { class: 'pod-implied', text: fmtUsd(x.implied) }),
+        el('span', { class: 'pod-sub', text: 'TVL ' + fmtUsd(r.tvl_usd) + ' · ' + fmtPct(r.change_7d) + ' in 7d · ' + fmtAge(r.age_days) + ' with no token' }));
+    }));
+  }
+
   function kpis() {
     var k = [
       ['Watchlist covered', DATA.watchlist_covered + ' / ' + DATA.watchlist_size, 'counted from the board, not assumed'],
       ['Board rows', String(DATA.board_size), DATA.early_size + ' early finds — ' + DATA.early_below_floor + ' below the $50M floor, ' + DATA.early_above_floor + ' above it'],
       ['Pre-token TVL ranked', fmtUsd(DATA.total_pretoken_tvl), 'across ' + DATA.board_size + ' candidates'],
-      ['Top implied value', fmtUsd(DATA.top_implied), DATA.rows[0] ? DATA.rows[0].name : ''],
-      ['Median 7d growth', fmtPct(DATA.median_growth), 'across the board'],
-      ['Set aside', String(DATA.aside_size + DATA.live_size), DATA.live_size + ' live · ' + DATA.aside_size + ' wrapped / CEX']
+      ['Set aside', String(DATA.aside_size + DATA.live_size), DATA.live_size + ' live in tab · ' + DATA.aside_token_size + ' token, no mcap · ' + DATA.aside_below_cut_size + ' live below cut · ' + DATA.aside_excluded_size + ' wrapped / CEX']
     ];
     return el('section', { class: 'kpis' }, k.map(function (x) {
       return el('div', { class: 'kpi' }, el('span', { text: x[0] }), el('b', { text: x[1] }), el('small', { text: x[2] }));
@@ -253,7 +271,7 @@
     return el('section', { class: 'lede' },
       el('div', null,
         el('h1', { text: DATA.watchlist_size + ' watchlist protocols, ranked by implied launch value' }),
-        el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' genuine launch candidates — ' + DATA.early_below_floor + ' below the floor and ' + DATA.early_above_floor + ' above it, including the ones above the floor the watchlist leaves out. Implied value is a model, not a promise.' })
+        el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' genuine launch candidates — ' + DATA.early_below_floor + ' below the floor and ' + DATA.early_above_floor + ' above it, including the ones above the floor the watchlist leaves out. Every one of the 758 protocols in the snapshot is on a tab: ' + DATA.board_size + ' ranked, ' + DATA.live_size + ' live by market cap, ' + DATA.aside_size + ' set aside with the reason stated. Implied value is a model, not a promise.' })
       ));
   }
 
@@ -341,7 +359,7 @@
     if (g === null || g === undefined || !isFinite(g)) return el('span', { class: 'sub', text: 'n/a' });
     var c = Math.max(-80, Math.min(80, g)), x0 = 28, x1 = 28 + Math.max(-26, Math.min(26, (c / 20) * 26)), w = Math.abs(x1 - x0);
     var fill = c >= 0 ? '#34d399' : '#f87171';
-    return el('span', { class: 'spark', html: '<svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true"><line x1="28" y1="1" x2="28" y2="17" stroke="#2a3442" stroke-width="1"/><rect x="' + Math.min(x0, x1) + '" y="4" width="' + Math.max(1.5, w) + '" height="10" rx="2" fill="' + fill + '"/></svg>' });
+    return el('span', { class: 'spark', html: '<svg width="56" height="18" viewBox="0 0 56 18" aria-hidden="true"><line x1="28" y1="1" x2="28" y2="17" stroke="#2b3d33" stroke-width="1"/><rect x="' + Math.min(x0, x1) + '" y="4" width="' + Math.max(1.5, w) + '" height="10" rx="2" fill="' + fill + '"/></svg>' });
   }
   function subLine(r) {
     return (r.category || 'Other') + ' · ' + (r.chains && r.chains.length ? chainList(r).slice(0, 2).join(', ') : 'an unnamed chain');
@@ -406,26 +424,41 @@
     });
     return el('div', { class: 'panel' }, el('div', { class: 'table-wrap' },
       el('table', null,
-        el('caption', { class: 'sub', text: 'Token live: these protocols already trade, so their market cap is a fact, not a model. They are set aside from the pre-token ranking. Select a row for its market facts.' }),
+        el('caption', { class: 'sub', text: 'Token live: these protocols already trade, so their market cap is a fact, not a model. The tab shows the top 24 by market cap; the rest are set aside with the reason stated. Select a row for its market facts.' }),
         el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Status' }), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), sortHeader('growth', '7d', 'opt'), sortHeader('mcap', 'Market cap'), el('th', { scope: 'col', class: 'opt', text: 'Token' }))),
         tbody)));
   }
 
+  // The reason's badge and its plain-words explanation. The two v3 reasons name
+  // the exact record: a symbol with no market cap, or a market cap below the cut.
+  function asideBadge(r) {
+    if (r.reason === 'token exists (symbol) — no mcap recorded' || r.reason === 'token exists — no mcap recorded') return el('span', { class: 'badge token', text: 'TOKEN, NO MCAP' });
+    if (r.reason === 'live token — below the top-24 market-cap cut') return el('span', { class: 'badge cut', text: 'LIVE, BELOW CUT' });
+    return el('span', { class: 'badge aside', text: r.reason.toUpperCase() });
+  }
+  function asideWhy(r) {
+    if (r.reason === 'token exists (symbol) — no mcap recorded') return 'Records the ' + (r.symbol || '—') + ' token, but no market cap — so there is no market value to rank and no launch left to model.';
+    if (r.reason === 'token exists — no mcap recorded') return 'Records a token, but no market cap — so there is no market value to rank and no launch left to model.';
+    if (r.reason === 'live token — below the top-24 market-cap cut') return 'Token trades with a recorded market cap of ' + fmtUsd(r.mcap_usd) + ' — outside the Live tab’s top 24, so it is set aside here rather than ranked by market cap.';
+    if (r.reason === 'exchange') return 'A centralised exchange: its token, if any, is not a protocol launch.';
+    if (r.reason === 'versioned pool') return 'A versioned pool of another protocol, not a launch of its own.';
+    return 'A wrapped, staked or bridged product of a token that already trades.';
+  }
   function asideTable() {
     var list = sortedRows(filteredAside());
     if (list.length === 0) return emptyPanel();
     var tbody = el('tbody');
     list.forEach(function (r) {
       tbody.appendChild(el('tr', rowAttrs(r.slug),
-        el('td', null, el('span', { class: 'badge aside', text: r.reason.toUpperCase() })),
+        el('td', null, asideBadge(r)),
         el('td', null, el('div', { class: 'name' }, el('b', { text: r.name }), el('span', { class: 'sub', text: subLine(r) }))),
         el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
-        el('td', { class: 'sub opt', text: r.reason === 'exchange' ? 'A centralised exchange: its token, if any, is not a protocol launch.' : r.reason === 'versioned pool' ? 'A versioned pool of another protocol, not a launch of its own.' : 'A wrapped, staked or bridged product of a token that already trades.' })
+        el('td', { class: 'sub opt', text: asideWhy(r) })
       ));
     });
     return el('div', { class: 'panel' }, el('div', { class: 'table-wrap' },
       el('table', null,
-        el('caption', { class: 'sub', text: 'Pre-token on record, set aside from the ranking: exchanges and wrapped, staked or bridged products are not launches waiting to happen. Nothing is hidden. Select a row for why it is set aside.' }),
+        el('caption', { class: 'sub', text: 'Set aside from the ranking, with the reason for each one: exchanges and wrapped, staked or bridged products are not launches waiting to happen; protocols that record a token symbol but no market cap have no market value to rank; live tokens below the top-24 cut are listed here, not hidden. Nothing is hidden. Select a row for why it is set aside.' }),
         el('thead', null, el('tr', null, sortHeader('reason', 'Reason'), sortHeader('name', 'Protocol'), sortHeader('tvl', 'TVL'), el('th', { scope: 'col', class: 'opt', text: 'Why it is set aside' }))),
         tbody)));
   }
@@ -471,6 +504,19 @@
     );
   }
 
+  // The rail's companion on the Live and Set-aside tabs: the same partition, counted.
+  function coveragePanel() {
+    return el('section', { class: 'panel coverage' },
+      el('h2', { text: 'Where every protocol sits' }),
+      el('div', null, el('span', { text: 'Ranked on the board' }), el('b', { text: String(DATA.board_size) })),
+      el('div', null, el('span', { text: 'Live, top 24 by market cap' }), el('b', { text: String(DATA.live_size) })),
+      el('div', null, el('span', { text: 'Set aside: token, no mcap' }), el('b', { text: String(DATA.aside_token_size) })),
+      el('div', null, el('span', { text: 'Set aside: live below the cut' }), el('b', { text: String(DATA.aside_below_cut_size) })),
+      el('div', null, el('span', { text: 'Set aside: wrapped / CEX' }), el('b', { text: String(DATA.aside_excluded_size) })),
+      el('p', { class: 'sub', text: 'Board + live + set aside = 758, every protocol in the snapshot. A protocol that records a token symbol but no market cap is set aside with that reason, not dropped; a live token outside the top 24 is set aside with its recorded market cap named.' })
+    );
+  }
+
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
   dialog.addEventListener('close', function () { state.selected = null; writeHash(); });
 
@@ -482,6 +528,14 @@
     var aside = DATA.aside.filter(function (r) { return r.slug === slug; })[0];
     if (aside) return { kind: 'aside', row: aside };
     return null;
+  }
+  function asideDetailText(r) {
+    if (r.reason === 'token exists (symbol) — no mcap recorded') return 'This protocol records the ' + (r.symbol || '—') + ' token, so there is no launch left to farm — but the snapshot records no market cap for that token, so there is no market value to rank either. It is set aside with that reason, not hidden.';
+    if (r.reason === 'token exists — no mcap recorded') return 'This protocol records a token, so there is no launch left to farm — but the snapshot records no market cap for that token, so there is no market value to rank either. It is set aside with that reason, not hidden.';
+    if (r.reason === 'live token — below the top-24 market-cap cut') return 'This protocol already has a token that trades, with a recorded market cap of ' + fmtUsd(r.mcap_usd) + '. The Live tab shows the top 24 by market cap; this one sits below that cut, so it is set aside here with its market cap named, not hidden.';
+    if (r.reason === 'exchange') return 'A centralised exchange: its token, if any, is not a protocol launch.';
+    if (r.reason === 'versioned pool') return 'A versioned pool of another protocol, not a launch of its own.';
+    return 'A wrapped, staked or bridged product of a token that already trades — not a protocol waiting on a launch of its own.';
   }
   function openDetail(slug) {
     var found = findRow(slug);
@@ -515,13 +569,14 @@
         el('p', { class: 'sub', text: 'This protocol already has a token that trades, so there is no launch left to farm and no implied value to model. It is set aside from the pre-token ranking, not hidden.' })
       ));
     } else if (found.kind === 'aside') {
+      var eqRows = [el('div', null, el('span', { text: 'TVL' }), el('b', { class: 'num', text: fmtUsd(row.tvl_usd) }))];
+      if (row.symbol) eqRows.push(el('div', null, el('span', { text: 'Token symbol recorded' }), el('b', { class: 'num', text: row.symbol })));
+      if (row.mcap_usd !== null && row.mcap_usd !== undefined) eqRows.push(el('div', null, el('span', { text: 'Market cap recorded' }), el('b', { class: 'num', text: fmtUsd(row.mcap_usd) })));
+      eqRows.push(el('div', null, el('span', { text: 'Reason' }), el('b', { class: 'num', text: row.reason })));
       dialog.appendChild(el('section', { class: 'detail-section' },
         el('h3', { text: 'Why it is set aside' }),
-        el('div', { class: 'equation' },
-          el('div', null, el('span', { text: 'TVL' }), el('b', { class: 'num', text: fmtUsd(row.tvl_usd) })),
-          el('div', null, el('span', { text: 'Reason' }), el('b', { class: 'num', text: row.reason }))
-        ),
-        el('p', { class: 'sub', text: row.reason === 'exchange' ? 'A centralised exchange: its token, if any, is not a protocol launch.' : row.reason === 'versioned pool' ? 'A versioned pool of another protocol, not a launch of its own.' : 'A wrapped, staked or bridged product of a token that already trades — not a protocol waiting on a launch of its own.' })
+        el('div', { class: 'equation' }, eqRows),
+        el('p', { class: 'sub', text: asideDetailText(row) })
       ));
     } else {
       var x = found.x;
@@ -584,11 +639,16 @@
     app.textContent = '';
     var shell = el('div', { class: 'shell' });
     shell.appendChild(header());
+    shell.appendChild(podium());
     shell.appendChild(kpis());
     shell.appendChild(lede());
     shell.appendChild(controls());
-    shell.appendChild(state.tab === 'pre' ? boardTable() : state.tab === 'live' ? liveTable() : asideTable());
-    if (state.tab === 'pre') shell.appendChild(modelPanel());
+    var grid = el('div', { class: 'main-grid' });
+    grid.appendChild(state.tab === 'pre' ? boardTable() : state.tab === 'live' ? liveTable() : asideTable());
+    var rail = el('div', { class: 'rail' });
+    rail.appendChild(state.tab === 'pre' ? modelPanel() : coveragePanel());
+    grid.appendChild(rail);
+    shell.appendChild(grid);
     shell.appendChild(el('p', { class: 'foot', text: 'Source: DefiLlama protocol index, fetched ' + DATA.as_of + ' (sealed snapshot — this page renders with no network). Model ' + DATA.model_version + ': implied value = TVL x 1.00 (0.30 for stablecoin issuers), adjusted for seven-day growth, tenure with no token, and chain breadth; conservative 0.30 and aggressive 2.00 scenarios on every row. Age unknown uses 365 days (' + DATA.unknown_age_rows + ' rows); missing growth counts as 0 (' + DATA.null_growth_rows + ' rows). Estimates, not predictions; nothing here is investment advice. Methodology: see METHODOLOGY.md in the repository.' }));
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
